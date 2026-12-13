@@ -14,6 +14,11 @@ namespace Zaliczenie
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void StartArena()
         {
+            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+
+            if (sceneName == "MainMenu" || sceneName == "Level1")
+                return;
+
             if (Object.FindAnyObjectByType<ArenaBootstrap>() != null)
                 return;
 
