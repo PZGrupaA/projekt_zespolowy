@@ -30,17 +30,24 @@ namespace Zaliczenie
         float attackAnimTimer;
         float spriteScale = 1f;
 
+
+
         void Awake()
         {
             tag = "Player";
+
             int playerLayer = LayerMask.NameToLayer("Player");
             if (playerLayer >= 0)
                 gameObject.layer = playerLayer;
 
-            sprite = gameObject.AddComponent<SpriteRenderer>();
+            sprite = GetComponent<SpriteRenderer>();
+
+            if (sprite == null)
+                sprite = gameObject.AddComponent<SpriteRenderer>();
+
             sprite.sortingOrder = 2;
 
-            // Ładujemy klatki spoczynku (6 klatek) i ataku (10 klatek)
+            // Ładowanie animacji
             idleFrames = Resources.LoadAll<Sprite>("Sprites/Character-idle");
             attackFrames = Resources.LoadAll<Sprite>("Sprites/Character-attack");
 
@@ -55,38 +62,58 @@ namespace Zaliczenie
                 transform.localScale = Vector3.one * spriteScale;
             }
 
-            // Dopasowanie kolizji i paska HP do skali sprite'a (Pivot jest na dole: Bottom Center)
-            BoxCollider2D box = gameObject.AddComponent<BoxCollider2D>();
+            // Collider gracza
+            BoxCollider2D box = GetComponent<BoxCollider2D>();
+
+            if (box == null)
+                box = gameObject.AddComponent<BoxCollider2D>();
+
             box.size = new Vector2(18f / spriteScale, 26f / spriteScale);
             box.offset = new Vector2(0f, 13f / spriteScale);
 
-            Body = gameObject.AddComponent<Rigidbody2D>();
+            // Rigidbody gracza
+            Body = GetComponent<Rigidbody2D>();
+
+            if (Body == null)
+                Body = gameObject.AddComponent<Rigidbody2D>();
+
             Body.gravityScale = 0f;
             Body.freezeRotation = true;
             Body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
             Body.interpolation = RigidbodyInterpolation2D.Interpolate;
 
-            health = gameObject.AddComponent<Health>();
+            // Zdrowie gracza
+            health = GetComponent<Health>();
+
+            if (health == null)
+                health = gameObject.AddComponent<Health>();
+
             HealthBar bar = new GameObject("HP").AddComponent<HealthBar>();
+
             bar.transform.SetParent(transform, false);
             bar.transform.localScale = Vector3.one / spriteScale;
             bar.transform.localPosition = new Vector3(0f, 34f / spriteScale, 0f);
+
             health.Init(stats.maxHealth);
             bar.Bind(health);
             health.Died += OnDied;
 
+            // Broń gracza
             GameObject weapon = new GameObject("fireball");
             weapon.transform.SetParent(transform, false);
             weapon.transform.localScale = Vector3.one / spriteScale;
             weapon.transform.localPosition = new Vector3(0f, 14f / spriteScale, 0f);
             weapon.AddComponent<FireballVisual>();
 
+            // Maszyna stanów
             movement = new StateMachine();
             movement.Register("idle_state", new IdleState(), this);
             movement.Register("walk_state", new WalkState(), this);
             movement.Register("jump_state", new JumpState(), this);
             movement.Change("idle_state");
         }
+
+
 
         void Start()
         {
@@ -228,6 +255,7 @@ namespace Zaliczenie
 
         public void OnDied()
         {
+            Debug.Log("PLAYER ONDIED ZOSTALO WYWOŁANE!");
             transform.position = spawnPoint;
             Body.linearVelocity = Vector2.zero;
             health.RestoreFull();
