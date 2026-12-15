@@ -18,7 +18,11 @@ namespace Zaliczenie
 
         void Awake()
         {
-            sprite = gameObject.AddComponent<SpriteRenderer>();
+            sprite = GetComponent<SpriteRenderer>();
+
+            if (sprite == null)
+                sprite = gameObject.AddComponent<SpriteRenderer>();
+
             sprite.sortingOrder = 2;
 
             // Ładujemy wszystkie klatki bezpośrednio z pliku Aseprite
