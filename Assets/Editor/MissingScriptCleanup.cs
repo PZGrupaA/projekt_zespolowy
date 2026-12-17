@@ -3,6 +3,7 @@ using UnityEngine;
 
 namespace Zaliczenie.EditorTools
 {
+    public static class MissingScriptCleanup
     {
         [MenuItem("Tools/Zaliczenie/Remove Missing Scripts In Open Scene")]
         public static void CleanOpenScene()
