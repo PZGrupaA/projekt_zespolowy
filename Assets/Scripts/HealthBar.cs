@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Zaliczenie
 {
@@ -10,6 +10,8 @@ namespace Zaliczenie
 
         public void Bind(Health health)
         {
+            maxSet = false;
+            max = Mathf.Max(1, health.MaxHealth);
             health.HealthChanged += OnHealthChanged;
             OnHealthChanged(health.Current > 0 ? health.Current : health.MaxHealth);
         }
@@ -40,6 +42,10 @@ namespace Zaliczenie
             {
                 max = Mathf.Max(1, amount);
                 maxSet = true;
+            }
+            else if (amount > max)
+            {
+                max = amount;
             }
 
             float ratio = Mathf.Clamp01(amount / (float)max);

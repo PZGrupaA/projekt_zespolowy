@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Zaliczenie
 {
@@ -21,12 +21,15 @@ namespace Zaliczenie
             if (view == null)
                 view = GetComponent<Camera>();
 
-            float halfWidth = view != null ? view.orthographicSize * view.aspect : 180f;
+            float halfWidth = view != null ? view.orthographicSize * Mathf.Max(0.1f, view.aspect) : 180f;
             transform.position = new Vector3(levelMinX + halfWidth, fixedY, -10f);
         }
 
         void LateUpdate()
         {
+            if (view == null)
+                view = GetComponent<Camera>();
+
             if (target == null)
             {
                 GameObject player = GameObject.FindGameObjectWithTag("Player");
@@ -37,17 +40,16 @@ namespace Zaliczenie
             if (target == null || view == null)
                 return;
 
-            float halfWidth = view.orthographicSize * view.aspect;
+            float aspect = view.aspect > 0.1f ? view.aspect : (16f / 9f);
+            float halfWidth = view.orthographicSize * aspect;
             float minCameraX = levelMinX + halfWidth;
             float maxCameraX = levelMaxX - halfWidth;
             if (maxCameraX < minCameraX)
                 maxCameraX = minCameraX;
 
-            // Kamera podąża za graczem zarówno w prawo, jak i w lewo (wstecz)
             float cameraX = Mathf.Clamp(target.position.x, minCameraX, maxCameraX);
             transform.position = new Vector3(cameraX, fixedY, -10f);
 
-            // Blokujemy gracza tylko na samym początku poziomu (lewa krawędź mapy)
             float leftEdge = levelMinX + 10f;
             if (target.position.x < leftEdge)
             {

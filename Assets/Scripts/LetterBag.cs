@@ -5,14 +5,12 @@ namespace Zaliczenie
 {
     public class LetterBag : MonoBehaviour
     {
-        // Настройки 1-го уровня
         public const int Level1TargetCount = 8;
         public const string Level1Answer = "HEART";
         public const string Level1Riddle = "I beat without a drum, I race without legs, and I stop only when your story ends";
         static readonly char[] Level1Guaranteed = { 'H', 'E', 'A', 'R', 'T' };
         static readonly char[] Level1Decoy = { 'H', 'E', 'A', 'R', 'T', 'S', 'O', 'L', 'M', 'N' };
 
-        // Настройки 2-го уровня
         public const int Level2TargetCount = 8;
         public const string Level2Answer = "BRAVE";
         public const string Level2Riddle = "I stand tall when fear is near and step forward into the unknown";
@@ -176,7 +174,6 @@ namespace Zaliczenie
 
             char upper = char.ToUpper(letter);
 
-            // Не даём забить последние слоты рюкзака лишними буквами, если ещё не собраны все буквы ответа
             int remainingSlotsAfterAdd = TargetCount - (collected.Count + 1);
             int missingDistinctCount = CountMissingDistinctAnswerLetters(upper);
             if (remainingSlotsAfterAdd < missingDistinctCount)
@@ -204,6 +201,83 @@ namespace Zaliczenie
         {
             Solved = true;
             LevelLayout.Completed = true;
+        }
+
+        public void RestoreLetters(System.Collections.Generic.IList<char> letters)
+        {
+            collected.Clear();
+                return;
+
+            for (int i = 0; i < letters.Count; i++)
+                collected.Add(char.ToUpper(letters[i]));
+        }
+
+        public bool TryBuyNeededLetter()
+        {
+            char missing = FindFirstMissingAnswerLetter();
+            if (missing == '\0')
+                return false;
+            if (IsFull)
+                return false;
+
+            return TryAdd(missing);
+        }
+
+        public char PeekNeededLetter()
+        {
+            return FindFirstMissingAnswerLetter();
+        }
+
+        public int CountSpareInBag()
+        {
+            string answer = Answer;
+            int spare = 0;
+            for (int i = 0; i < collected.Count; i++)
+            {
+                char c = collected[i];
+                int needed = 0;
+                int have = 0;
+                for (int a = 0; a < answer.Length; a++)
+                {
+                    if (char.ToUpper(answer[a]) == c)
+                        needed++;
+                }
+                for (int j = 0; j <= i; j++)
+                {
+                    if (collected[j] == c)
+                        have++;
+                }
+                if (have > needed)
+                    spare++;
+            }
+            return spare;
+        }
+
+        public bool RemoveOneSpareLetter()
+        {
+            string answer = Answer;
+            for (int i = collected.Count - 1; i >= 0; i--)
+            {
+                char c = collected[i];
+                int needed = 0;
+                int have = 0;
+                for (int a = 0; a < answer.Length; a++)
+                {
+                    if (char.ToUpper(answer[a]) == c)
+                        needed++;
+                }
+                for (int j = 0; j < collected.Count; j++)
+                {
+                    if (collected[j] == c)
+                        have++;
+                }
+                if (have > needed)
+                {
+                    collected.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

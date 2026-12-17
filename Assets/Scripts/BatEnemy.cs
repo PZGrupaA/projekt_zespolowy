@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 
 namespace Zaliczenie
@@ -33,7 +33,8 @@ namespace Zaliczenie
             sprite = GetComponent<SpriteRenderer>();
             if (sprite == null)
                 sprite = gameObject.AddComponent<SpriteRenderer>();
-            sprite.sortingOrder = 3;
+            sprite.sortingOrder = 5;
+            sprite.color = Color.white;
 
             flyFrames = Resources.LoadAll<Sprite>("Sprites/Bat_idle");
             if (flyFrames == null || flyFrames.Length == 0)
@@ -44,7 +45,16 @@ namespace Zaliczenie
             else
                 sprite.sprite = SpriteBank.LoadSingle("Bat_front");
 
-            if (sprite.sprite != null && sprite.sprite.pixelsPerUnit > 1f)
+            bool usedFallback = false;
+            if (sprite.sprite == null)
+            {
+                sprite.sprite = SpriteBank.Solid(Color.white);
+                sprite.color = new Color(0.85f, 0.65f, 1f, 1f);
+                transform.localScale = new Vector3(22f, 16f, 1f);
+                spriteScale = 1f;
+                usedFallback = true;
+            }
+            else if (sprite.sprite.pixelsPerUnit > 1f)
             {
                 spriteScale = sprite.sprite.pixelsPerUnit;
                 transform.localScale = Vector3.one * spriteScale;
@@ -54,8 +64,17 @@ namespace Zaliczenie
             if (circle == null)
                 circle = gameObject.AddComponent<CircleCollider2D>();
             circle.isTrigger = true;
-            circle.radius = 10f / spriteScale;
-            circle.offset = new Vector2(0f, 12f / spriteScale);
+            if (!usedFallback && sprite.sprite != null)
+            {
+                Bounds b = sprite.sprite.bounds;
+                circle.radius = Mathf.Max(b.extents.x, b.extents.y) * 0.65f;
+                circle.offset = b.center;
+            }
+            else
+            {
+                circle.radius = 0.45f;
+                circle.offset = Vector2.zero;
+            }
 
             Rigidbody2D body = GetComponent<Rigidbody2D>();
             if (body == null)
@@ -169,17 +188,26 @@ namespace Zaliczenie
             StartCoroutine(DropCoin());
         }
 
-                IEnumerator DropCoin()
+        IEnumerator DropCoin()
         {
             yield return new WaitForSeconds(0.25f);
-            // Nietoperz upuszcza literę z szansą 65%
-            if (Random.value <= 0.65f && LetterBag.Instance != null)
+            float roll = Random.value;
+            if (roll <= 0.45f && LetterBag.Instance != null)
             {
                 GameObject drop = new GameObject("letter_drop");
                 drop.transform.position = transform.position + Vector3.up * 8f;
                 LetterPickup pickup = drop.AddComponent<LetterPickup>();
                 pickup.letter = LetterBag.Instance.NextSpawnLetter();
                 pickup.tossOnSpawn = true;
+                pickup.registerWithCheckpoint = false;
+            }
+            else if (roll <= 0.85f)
+            {
+                GameObject coin = new GameObject("moneta");
+                coin.transform.position = transform.position + Vector3.up * 6f;
+                Coin coinDrop = coin.AddComponent<Coin>();
+                coinDrop.tossOnSpawn = true;
+                coinDrop.registerWithCheckpoint = false;
             }
             Destroy(gameObject);
         }

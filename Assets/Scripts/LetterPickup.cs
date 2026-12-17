@@ -1,15 +1,17 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Zaliczenie
 {
     public class LetterPickup : MonoBehaviour
     {
         public char letter = 'A';
-        public bool tossOnSpawn = false; // Czy litera ma wyskoczyć w górę po pokonaniu potwora
+        public bool tossOnSpawn = false;
+        public string pickupId;
+        public bool registerWithCheckpoint = true;
 
         Vector3 origin;
-        TextMesh label;
         bool settled;
+        bool collected;
 
         void Start()
         {
@@ -18,39 +20,28 @@ namespace Zaliczenie
 
             origin = transform.position;
 
+            if (string.IsNullOrEmpty(pickupId))
+                pickupId = "letter_" + letter + "_" + Mathf.RoundToInt(origin.x) + "_" + Mathf.RoundToInt(origin.y);
+
+            if (registerWithCheckpoint && CheckpointManager.Instance != null)
+                CheckpointManager.Instance.RegisterPickup(pickupId, origin, true, letter, gameObject);
+
             GameObject tile = new GameObject("tile");
             tile.transform.SetParent(transform, false);
             tile.transform.localScale = new Vector3(24f, 28f, 1f);
             SpriteRenderer plate = tile.AddComponent<SpriteRenderer>();
             plate.sprite = SpriteBank.Solid(Color.white);
-            plate.color = new Color(0.25f, 0.12f, 0.35f, 1f);
+            plate.color = new Color(0.18f, 0.10f, 0.28f, 1f);
             plate.sortingOrder = 15;
 
-            GameObject textObject = new GameObject("glyph");
-            textObject.transform.SetParent(transform, false);
-            textObject.transform.localPosition = new Vector3(0f, 0f, -0.2f);
-            label = textObject.AddComponent<TextMesh>();
-            label.text = letter.ToString();
-            label.anchor = TextAnchor.MiddleCenter;
-            label.alignment = TextAlignment.Center;
-            label.fontSize = 64;
-            label.characterSize = 0.3f;
-            label.fontStyle = FontStyle.Bold;
-            label.color = new Color(1f, 0.92f, 0.45f, 1f);
-
-            Font font = GameFont.Get();
-            if (font != null)
-            {
-                string needed = label.text + letter.ToString().ToUpper() + letter.ToString().ToLower();
-                font.RequestCharactersInTexture(needed, label.fontSize, label.fontStyle);
-                label.font = font;
-                MeshRenderer mesh = textObject.GetComponent<MeshRenderer>();
-                if (mesh != null)
-                {
-                    mesh.material = font.material;
-                    mesh.sortingOrder = 16;
-                }
-            }
+            GameObject glyph = new GameObject("glyph");
+            glyph.transform.SetParent(transform, false);
+            glyph.transform.localPosition = new Vector3(0f, 0f, -0.1f);
+            glyph.transform.localScale = Vector3.one * 18f;
+            SpriteRenderer glyphRenderer = glyph.AddComponent<SpriteRenderer>();
+            glyphRenderer.sprite = SpriteBank.MakeGlyphSprite(letter);
+            glyphRenderer.color = new Color(1f, 0.92f, 0.4f, 1f);
+            glyphRenderer.sortingOrder = 16;
 
             CircleCollider2D circle = gameObject.AddComponent<CircleCollider2D>();
             circle.isTrigger = !tossOnSpawn;
@@ -105,14 +96,25 @@ namespace Zaliczenie
 
         void TryCollect(Collider2D other)
         {
-            if (!other.CompareTag("Player"))
+            if (collected || other == null || !other.CompareTag("Player"))
                 return;
-
             if (LetterBag.Instance == null)
                 return;
 
+            collected = true;
+
             if (!LetterBag.Instance.TryAdd(letter))
-                return;
+            {
+                GameData.AddExtraLetter(1);
+                GameData.AddScore(GameData.ExtraLetterScore);
+            }
+            else
+            {
+                GameData.AddScore(10);
+            }
+
+            if (CheckpointManager.Instance != null)
+                CheckpointManager.Instance.NotifyCollected(pickupId);
 
             Destroy(gameObject);
         }

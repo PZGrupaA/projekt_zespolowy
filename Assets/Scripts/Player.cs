@@ -14,6 +14,7 @@ namespace Zaliczenie
         public bool JumpPressed { get; private set; }
         public int Facing { get; private set; } = 1;
         public bool IsGrounded { get; private set; }
+        public bool CanShoot => canShoot;
 
         Health health;
         SpriteRenderer sprite;
@@ -22,8 +23,8 @@ namespace Zaliczenie
         bool jumpRequested;
         bool canShoot = true;
         float shootTimer;
+        public float ShootCooldown { get; private set; } = 1f;
 
-        // Klatki animacji gracza z plików Aseprite
         Sprite[] idleFrames;
         Sprite[] attackFrames;
         float animTime;
@@ -37,12 +38,15 @@ namespace Zaliczenie
             if (playerLayer >= 0)
                 gameObject.layer = playerLayer;
 
+            GameData.ApplySavedStatsToRuntime();
+            stats.maxHealth = GameData.MaxHealth;
+            stats.attack = GameData.Attack;
+
             sprite = GetComponent<SpriteRenderer>();
             if (sprite == null)
                 sprite = gameObject.AddComponent<SpriteRenderer>();
             sprite.sortingOrder = 2;
 
-            // Ładujemy klatki spoczynku (6 klatek) i ataku (10 klatek)
             idleFrames = Resources.LoadAll<Sprite>("Sprites/Character-idle");
             attackFrames = Resources.LoadAll<Sprite>("Sprites/Character-attack");
 
@@ -57,12 +61,11 @@ namespace Zaliczenie
                 transform.localScale = Vector3.one * spriteScale;
             }
 
-            // Dopasowanie kolizji i paska HP do skali sprite'a (Pivot jest na dole: Bottom Center)
             BoxCollider2D box = GetComponent<BoxCollider2D>();
             if (box == null)
                 box = gameObject.AddComponent<BoxCollider2D>();
-            box.size = new Vector2(18f / spriteScale, 26f / spriteScale);
-            box.offset = new Vector2(0f, 13f / spriteScale);
+            box.size = new Vector2(16f / spriteScale, 24f / spriteScale);
+            box.offset = new Vector2(0f, 12f / spriteScale);
 
             Body = GetComponent<Rigidbody2D>();
             if (Body == null)
@@ -96,7 +99,6 @@ namespace Zaliczenie
 
             health.Init(stats.maxHealth);
             bar.Bind(health);
-            health.Died += OnDied;
 
             Transform existingWeapon = transform.Find("fireball");
             if (existingWeapon == null)
@@ -126,7 +128,6 @@ namespace Zaliczenie
 
         void Update()
         {
-            // Blokujemy sterowanie podczas pauzy
             if (Time.timeScale == 0f)
                 return;
 
@@ -136,7 +137,7 @@ namespace Zaliczenie
             if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow))
                 Horizontal += 1f;
 
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+            if (Input.GetKeyDown(KeyCode.Space))
                 jumpRequested = true;
 
             if (!canShoot)
@@ -146,7 +147,9 @@ namespace Zaliczenie
                     canShoot = true;
             }
 
-            if (Input.GetKeyDown(KeyCode.E) && canShoot)
+            bool clickShoot = Input.GetMouseButtonDown(0) && !IsMouseOverHudCorner();
+            bool keyShoot = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            if ((clickShoot || keyShoot) && canShoot)
                 Shoot();
 
             UpdateAnimation();
@@ -168,7 +171,6 @@ namespace Zaliczenie
 
             if (idleFrames != null && idleFrames.Length > 0)
             {
-                // Szybsza animacja podczas biegu, spokojniejsza w miejscu
                 float fps = Mathf.Abs(Horizontal) > 0.01f ? 14f : 8f;
                 animTime += Time.deltaTime;
                 sprite.sprite = idleFrames[(int)(animTime * fps) % idleFrames.Length];
@@ -229,7 +231,7 @@ namespace Zaliczenie
         void Shoot()
         {
             GameObject bulletObject = new GameObject("fireball");
-            bulletObject.transform.position = transform.position + Vector3.up * 14f;
+            bulletObject.transform.position = transform.position + Vector3.up * 14f + Vector3.right * (Facing * 12f);
             Projectile bullet = bulletObject.AddComponent<Projectile>();
             bullet.direction = Facing;
             bullet.shooter = "Player";
@@ -237,16 +239,29 @@ namespace Zaliczenie
             bullet.cooldown = 1f;
 
             canShoot = false;
-            shootTimer = bullet.cooldown;
-            attackAnimTimer = 0.45f; // Uruchamia animację ataku postaci
+            ShootCooldown = bullet.cooldown;
+            shootTimer = ShootCooldown;
+            attackAnimTimer = 0.45f;
         }
 
         bool CheckGround()
         {
-            // Promień sprawdzający podłoże tuż pod stopami postaci (Pivot na dole)
             Vector2 origin = (Vector2)transform.position + Vector2.up * 2f;
-            RaycastHit2D hit = Physics2D.Raycast(origin, Vector2.down, 6f, MapMask());
-            return hit.collider != null;
+            RaycastHit2D hit = Physics2D.Raycast(origin, Vector2.down, 5f, MapMask());
+                return false;
+
+            float gap = transform.position.y - hit.point.y;
+            if (gap > 3.5f)
+                return false;
+
+            if (gap > 0.02f && Body.linearVelocity.y <= 0.5f)
+            {
+                Vector3 pos = transform.position;
+                pos.y = hit.point.y;
+                transform.position = pos;
+            }
+
+            return true;
         }
 
         public static int MapMask()
@@ -257,16 +272,36 @@ namespace Zaliczenie
             return 1 << map;
         }
 
+        static bool IsMouseOverHudCorner()
+        {
+            Vector3 mouse = Input.mousePosition;
+            float guiY = Screen.height - mouse.y;
+            return mouse.x > Screen.width - 170f && guiY < 48f;
+        }
+
         public void OnDied()
         {
-            transform.position = spawnPoint;
-            Body.linearVelocity = Vector2.zero;
-            health.RestoreFull();
             attackAnimTimer = 0f;
             movement.Change("idle_state");
-            CameraFollow camera = Camera.main != null ? Camera.main.GetComponent<CameraFollow>() : null;
-            if (camera != null)
-                camera.ResetToStart();
+
+            CheckpointManager checkpoints = CheckpointManager.Instance;
+            if (checkpoints != null && checkpoints.HasCheckpoint)
+            {
+                checkpoints.RespawnPlayerAtCheckpoint(this);
+                return;
+            }
+
+            GameData.ResetLevelCollectibles();
+            if (LetterBag.Instance != null)
+                LetterBag.Instance.ResetBag();
+
+            if (ArenaBootstrap.Instance != null)
+            {
+                ArenaBootstrap.Instance.RestartArena();
+                return;
+            }
+
+            UnityEngine.SceneManagement.SceneManager.LoadScene("Arena");
         }
     }
 }

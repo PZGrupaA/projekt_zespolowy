@@ -50,7 +50,7 @@ namespace Zaliczenie
             {
                 return new LevelConfig
                 {
-                    ScreenCount = 36,
+                    ScreenCount = 30,
                     Ground = new Color(0.42f, 0.36f, 0.28f),
                     Dirt = new Color(0.20f, 0.15f, 0.11f),
                     Platform = new Color(0.52f, 0.44f, 0.32f),
@@ -65,7 +65,7 @@ namespace Zaliczenie
             {
                 return new LevelConfig
                 {
-                    ScreenCount = 32,
+                    ScreenCount = 28,
                     Ground = new Color(0.16f, 0.26f, 0.24f),
                     Dirt = new Color(0.07f, 0.11f, 0.13f),
                     Platform = new Color(0.22f, 0.36f, 0.32f),
@@ -79,7 +79,7 @@ namespace Zaliczenie
 
             return new LevelConfig
             {
-                ScreenCount = 45,
+                ScreenCount = 35,
                 Ground = new Color(0.32f, 0.20f, 0.48f),
                 Dirt = new Color(0.14f, 0.08f, 0.22f),
                 Platform = new Color(0.38f, 0.24f, 0.56f),

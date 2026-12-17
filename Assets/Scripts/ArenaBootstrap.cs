@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace Zaliczenie
@@ -35,11 +35,33 @@ namespace Zaliczenie
             }
         }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void RegisterSceneHook()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+
+        static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            EnsureBootstrap(scene.name);
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void StartArena()
         {
-            string sceneName = SceneManager.GetActiveScene().name;
-            if (sceneName == "MainMenu" || sceneName == "Level1" || sceneName == "lvl2" || sceneName == "lvl3")
+            EnsureBootstrap(SceneManager.GetActiveScene().name);
+        }
+
+        public static void EnsureBootstrap(string sceneName)
+        {
+            if (string.IsNullOrEmpty(sceneName))
+                return;
+
+            if (sceneName == "MainMenu" || sceneName == "Level1")
+                return;
+
+            if (sceneName != "Arena")
                 return;
 
             if (Object.FindAnyObjectByType<ArenaBootstrap>() != null)
@@ -59,6 +81,7 @@ namespace Zaliczenie
 
             Instance = this;
             LevelLayout.Completed = false;
+            GameData.ApplySavedStatsToRuntime();
             BuildWorld();
         }
 
@@ -115,12 +138,21 @@ namespace Zaliczenie
                 Physics2D.IgnoreLayerCollision(playerLayer, enemyLayer, false);
             }
 
+            GameData.EnsureMoneyExists();
+
+            CheckpointManager checkpoints = Object.FindAnyObjectByType<CheckpointManager>();
+            if (checkpoints == null)
+                checkpoints = new GameObject("CheckpointManager").AddComponent<CheckpointManager>();
+            else
+                checkpoints.ResetRuntime();
+
             LevelConfig config = LevelConfig.ForLevel(LevelProgress.CurrentLevel);
             if (config.ScreenCount > 0)
                 LevelLayout.ScreenCount = config.ScreenCount;
 
             Camera camera = PrepareCamera();
-            LevelLayout.ScreenWidth = camera.orthographicSize * 2f * camera.aspect;
+            float aspect = camera.aspect > 0.1f ? camera.aspect : (16f / 9f);
+            LevelLayout.ScreenWidth = Mathf.Max(300f, camera.orthographicSize * 2f * aspect);
             LevelLayout.Completed = false;
 
             if (LetterBag.Instance == null)
@@ -143,6 +175,8 @@ namespace Zaliczenie
             CameraFollow follow = camera.GetComponent<CameraFollow>();
             if (follow != null)
             {
+                GameObject playerObject = GameObject.FindGameObjectWithTag("Player");
+                follow.target = playerObject != null ? playerObject.transform : null;
                 follow.levelMinX = 0f;
                 follow.levelMaxX = LevelLayout.Length;
                 follow.ResetToStart();
@@ -158,12 +192,12 @@ namespace Zaliczenie
 
             if (kind == 1)
             {
-                float gap = LevelConfig.Range(index, 1, 85f, 125f);
+                float gap = LevelConfig.Range(index, 1, 70f, 105f);
                 float leftMax = Mathf.Max(86f, width * 0.35f);
                 float left = LevelConfig.Range(index, 2, 85f, leftMax);
                 if (left + gap > width - 48f)
                 {
-                    gap = Mathf.Min(gap, width * 0.28f);
+                    gap = Mathf.Min(gap, width * 0.24f);
                     left = Mathf.Clamp(left, 48f, Mathf.Max(48f, width - gap - 48f));
                 }
 
@@ -180,6 +214,9 @@ namespace Zaliczenie
 
                 if (LevelConfig.Passed(index, 3, 0.65f))
                     PlaceLetter(level, new Vector3(x0 + left + gap * 0.5f, 52f, 0f));
+
+                if (LevelConfig.Passed(index, 11, 0.4f))
+                    PlaceCoin(level, new Vector3(x0 + left * 0.5f, 28f, 0f));
 
                 if (!edge)
                 {
@@ -206,6 +243,7 @@ namespace Zaliczenie
                     PlaceObstacle(level, new Vector3(startX + i * 32f, 0f, 0f), config.Obstacle);
                 if (LevelConfig.Passed(index, 7, 0.7f))
                     PlaceLetter(level, new Vector3(startX + 32f, 68f, 0f));
+                PlaceCoin(level, new Vector3(x0 + width * 0.25f, 28f, 0f));
             }
             else if (kind == 4)
             {
@@ -229,18 +267,21 @@ namespace Zaliczenie
             {
                 PlaceBerry(level, new Vector3(x0 + width * 0.45f, 24f, 0f));
                 PlaceObstacle(level, new Vector3(x0 + width * 0.72f, 0f, 0f), config.Obstacle);
+                PlaceCoin(level, new Vector3(x0 + width * 0.55f, 28f, 0f));
+                PlaceCoin(level, new Vector3(x0 + width * 0.62f, 28f, 0f));
             }
             else if (kind == 6)
             {
-                PlaceTorch(level, new Vector3(x0 + 36f, 24f, 0f));
-                Block(level, "step_platform", x0 + width * 0.52f, 48f, 72f, 10f, config.Platform);
-                PlaceLetter(level, new Vector3(x0 + width * 0.52f, 76f, 0f));
+                PlaceCheckpoint(level, new Vector3(x0 + 36f, 8f, 0f));
+                Block(level, "step_platform", x0 + width * 0.52f, 40f, 80f, 12f, config.Platform);
+                PlaceLetter(level, new Vector3(x0 + width * 0.52f, 64f, 0f));
+                PlaceCoin(level, new Vector3(x0 + width * 0.35f, 28f, 0f));
             }
             else if (kind == 7)
             {
                 float upperWidth = width * 0.68f;
                 float upperCenterX = x0 + width * 0.56f;
-                Block(level, "upper_floor", upperCenterX, 64f, upperWidth, 12f, config.Platform);
+                Block(level, "upper_floor", upperCenterX, 56f, upperWidth, 12f, config.Platform);
                 Block(level, "deadend_wall", x0 + width * 0.86f, 30f, 16f, 60f, config.Dirt);
                 PlaceRole(
                     level,
@@ -248,15 +289,16 @@ namespace Zaliczenie
                     new Vector3(x0 + width * 0.65f, 0f, 0f),
                     x0 + width * 0.65f,
                     0f);
-                PlaceLetter(level, new Vector3(upperCenterX, 90f, 0f));
+                PlaceLetter(level, new Vector3(upperCenterX, 78f, 0f));
             }
             else if (kind == 8)
             {
                 float upperWidth = width * 0.58f;
                 float upperCenterX = x0 + width * 0.52f;
-                Block(level, "upper_floor", upperCenterX, 64f, upperWidth, 12f, config.Platform);
-                PlaceBerry(level, new Vector3(upperCenterX + 36f, 84f, 0f));
-                PlaceLetter(level, new Vector3(upperCenterX - 24f, 90f, 0f));
+                Block(level, "upper_floor", upperCenterX, 52f, upperWidth, 12f, config.Platform);
+                PlaceBerry(level, new Vector3(upperCenterX + 36f, 72f, 0f));
+                PlaceLetter(level, new Vector3(upperCenterX - 24f, 74f, 0f));
+                PlaceCoin(level, new Vector3(upperCenterX, 74f, 0f));
 
                 float startX = x0 + width * 0.36f;
                 for (int i = 0; i < 3; i++)
@@ -264,24 +306,27 @@ namespace Zaliczenie
             }
             else if (kind == 9)
             {
-                Block(level, "low_platform", x0 + width * 0.38f, 32f, 96f, 10f, config.Platform);
-                PlaceLetter(level, new Vector3(x0 + width * 0.38f, 58f, 0f));
-                PlaceRole(level, config.EnemyAt(index, 0), new Vector3(x0 + width * 0.7f, 70f, 0f), x0 + width * 0.72f, 0f);
+                Block(level, "low_platform", x0 + width * 0.38f, 32f, 100f, 12f, config.Platform);
+                PlaceLetter(level, new Vector3(x0 + width * 0.38f, 54f, 0f));
+                PlaceRole(level, config.EnemyAt(index, 0), new Vector3(x0 + width * 0.7f, 60f, 0f), x0 + width * 0.72f, 0f);
             }
             else if (kind == 10)
             {
                 float center = x0 + width * 0.58f;
-                Block(level, "high_platform", center, 78f, width * 0.42f, 10f, config.Platform);
-                PlaceLetter(level, new Vector3(center, 104f, 0f));
+                Block(level, "mid_step", x0 + width * 0.36f, 34f, 64f, 12f, config.Platform);
+                Block(level, "high_platform", center, 62f, width * 0.40f, 12f, config.Platform);
+                PlaceLetter(level, new Vector3(center, 82f, 0f));
                 PlaceObstacle(level, new Vector3(x0 + width * 0.28f, 0f, 0f), config.Obstacle);
-                PlaceRole(level, config.EnemyAt(index, 0), new Vector3(center, 110f, 0f), x0 + width * 0.22f, 0f);
+                PlaceRole(level, config.EnemyAt(index, 0), new Vector3(center, 82f, 0f), x0 + width * 0.22f, 0f);
+                PlaceCheckpoint(level, new Vector3(x0 + width * 0.2f, 8f, 0f));
             }
             else if (kind == 11)
             {
-                Block(level, "step_low", x0 + width * 0.3f, 28f, 70f, 10f, config.Platform);
-                Block(level, "step_high", x0 + width * 0.62f, 58f, 78f, 10f, config.Platform);
-                PlaceBerry(level, new Vector3(x0 + width * 0.3f, 52f, 0f));
-                PlaceLetter(level, new Vector3(x0 + width * 0.62f, 84f, 0f));
+                Block(level, "step_low", x0 + width * 0.3f, 28f, 74f, 12f, config.Platform);
+                Block(level, "step_high", x0 + width * 0.62f, 52f, 80f, 12f, config.Platform);
+                PlaceBerry(level, new Vector3(x0 + width * 0.3f, 48f, 0f));
+                PlaceLetter(level, new Vector3(x0 + width * 0.62f, 72f, 0f));
+                PlaceCoin(level, new Vector3(x0 + width * 0.45f, 28f, 0f));
             }
             else if (kind == 12)
             {
@@ -292,20 +337,22 @@ namespace Zaliczenie
             else if (kind == 13)
             {
                 float center = x0 + width * 0.5f;
-                Block(level, "heal_perch", center, 96f, width * 0.36f, 10f, config.Platform);
-                PlaceBerry(level, new Vector3(center - 18f, 122f, 0f));
-                PlaceLetter(level, new Vector3(center + 18f, 122f, 0f));
+                Block(level, "heal_step", x0 + width * 0.32f, 34f, 60f, 12f, config.Platform);
+                Block(level, "heal_perch", center, 60f, width * 0.36f, 12f, config.Platform);
+                PlaceBerry(level, new Vector3(center - 18f, 80f, 0f));
+                PlaceLetter(level, new Vector3(center + 18f, 80f, 0f));
                 PlaceObstacle(level, new Vector3(x0 + width * 0.24f, 0f, 0f), config.Obstacle);
                 PlaceObstacle(level, new Vector3(x0 + width * 0.76f, 0f, 0f), config.Obstacle);
+                PlaceCheckpoint(level, new Vector3(x0 + 40f, 8f, 0f));
             }
             else if (kind == 15)
             {
                 float upperCenterX = x0 + width * 0.48f;
-                Block(level, "upper_floor", upperCenterX, 70f, width * 0.5f, 12f, config.Platform);
+                Block(level, "upper_floor", upperCenterX, 56f, width * 0.5f, 12f, config.Platform);
                 Block(level, "deadend_wall", x0 + width * 0.78f, 36f, 16f, 72f, config.Dirt);
-                PlaceRole(level, config.EnemyAt(index, 0), new Vector3(x0 + width * 0.4f, 100f, 0f), x0 + width * 0.32f, 0f);
-                PlaceRole(level, config.EnemyAt(index, 1), new Vector3(x0 + width * 0.55f, 108f, 0f), x0 + width * 0.58f, 0f);
-                PlaceLetter(level, new Vector3(upperCenterX, 96f, 0f));
+                PlaceRole(level, config.EnemyAt(index, 0), new Vector3(x0 + width * 0.4f, 76f, 0f), x0 + width * 0.32f, 0f);
+                PlaceRole(level, config.EnemyAt(index, 1), new Vector3(x0 + width * 0.55f, 80f, 0f), x0 + width * 0.58f, 0f);
+                PlaceLetter(level, new Vector3(upperCenterX, 76f, 0f));
             }
 
             if (!edge)
@@ -345,8 +392,8 @@ namespace Zaliczenie
                 return;
             }
 
-            float seg = width * 0.22f;
-            float gap = width * 0.14f;
+            float seg = width * 0.24f;
+            float gap = width * 0.11f;
             Floor(level, x0, seg, config.Ground, config.Dirt);
             Floor(level, x0 + seg + gap, seg, config.Ground, config.Dirt);
             float tail = seg + gap + seg + gap;
@@ -394,12 +441,12 @@ namespace Zaliczenie
             {
                 GameObject tile = new GameObject("bg_tile_" + index++);
                 tile.transform.SetParent(bgRoot.transform, false);
-                tile.transform.position = new Vector3(x + tileWidth * 0.5f, centerY, 5f);
+                tile.transform.position = new Vector3(x + tileWidth * 0.5f, centerY, 10f);
                 tile.transform.localScale = new Vector3(scaleX, scaleY, 1f);
 
                 SpriteRenderer renderer = tile.AddComponent<SpriteRenderer>();
                 renderer.sprite = bgSprite;
-                renderer.sortingOrder = -10;
+                renderer.sortingOrder = -50;
             }
         }
 
@@ -424,25 +471,27 @@ namespace Zaliczenie
 
         static void BuildGoal(Transform level)
         {
-            float x = LevelLayout.Length - 48f;
+            float x = LevelLayout.Length - 40f;
             GameObject block = new GameObject("flag");
             block.transform.SetParent(level, false);
-            block.transform.position = new Vector3(x, 48f, 0f);
-            block.transform.localScale = new Vector3(16f, 96f, 1f);
+            block.transform.position = new Vector3(x, 50f, 0f);
+            block.transform.localScale = new Vector3(18f, 100f, 1f);
             SpriteRenderer renderer = block.AddComponent<SpriteRenderer>();
             renderer.sprite = SpriteBank.Solid(Color.white);
-            renderer.color = new Color(0.85f, 0.75f, 0.2f);
-            renderer.sortingOrder = 1;
-            block.AddComponent<GoalFlag>();
+            renderer.color = new Color(0.95f, 0.82f, 0.25f, 1f);
+            renderer.sortingOrder = 2;
+            GoalFlag goal = block.AddComponent<GoalFlag>();
+            goal.requiredCoins = LevelLayout.DefaultRequiredCoins;
 
-            PlaceTorch(level, new Vector3(x, 110f, 0f));
+            PlaceCheckpoint(level, new Vector3(x - 48f, 8f, 0f));
         }
 
         static void BuildPlayer()
         {
             GameObject player = new GameObject("main_character");
             player.transform.position = new Vector3(80f, 40f, 0f);
-            player.AddComponent<Player>();
+            Player playerComponent = player.AddComponent<Player>();
+            GameData.ApplyToPlayer(playerComponent);
         }
 
         static void Floor(Transform level, float x0, float width, Color top, Color dirt)
@@ -467,6 +516,17 @@ namespace Zaliczenie
             LetterPickup letter = pickup.AddComponent<LetterPickup>();
             letter.letter = glyph;
             letter.tossOnSpawn = false;
+            letter.pickupId = "letter_" + glyph + "_" + Mathf.RoundToInt(position.x) + "_" + Mathf.RoundToInt(position.y);
+        }
+
+        static void PlaceCoin(Transform parent, Vector3 position)
+        {
+            GameObject coin = new GameObject("moneta");
+            coin.transform.SetParent(parent, false);
+            coin.transform.position = position;
+            Coin coinComponent = coin.AddComponent<Coin>();
+            coinComponent.tossOnSpawn = false;
+            coinComponent.pickupId = "coin_" + Mathf.RoundToInt(position.x) + "_" + Mathf.RoundToInt(position.y);
         }
 
         static void PlaceBerry(Transform parent, Vector3 position)
@@ -547,18 +607,13 @@ namespace Zaliczenie
                 PlaceTentacle(parent, position);
         }
 
-        static void PlaceTorch(Transform parent, Vector3 position)
+        static void PlaceCheckpoint(Transform parent, Vector3 position)
         {
-            Sprite[] frames = SpriteBank.SliceHorizontal("Pochodnia_001", 16, 16);
-            if (frames.Length == 0)
-                return;
-
             GameObject torch = new GameObject("pochodnia");
             torch.transform.SetParent(parent, false);
             torch.transform.position = position;
-            SpriteRenderer renderer = torch.AddComponent<SpriteRenderer>();
-            renderer.sprite = frames[0];
-            renderer.sortingOrder = 1;
+            Checkpoint checkpoint = torch.AddComponent<Checkpoint>();
+            checkpoint.checkpointId = "torch_" + Mathf.RoundToInt(position.x);
         }
 
         static void Block(Transform parent, string name, float x, float y, float width, float height, Color color)
@@ -571,11 +626,15 @@ namespace Zaliczenie
                 block.layer = map;
             block.transform.position = new Vector3(x, y, 0f);
             block.transform.localScale = new Vector3(width, height, 1f);
+
             SpriteRenderer renderer = block.AddComponent<SpriteRenderer>();
             renderer.sprite = SpriteBank.Solid(Color.white);
             renderer.color = color;
             renderer.sortingOrder = name == "flag" ? 1 : 0;
-            block.AddComponent<BoxCollider2D>();
+
+            BoxCollider2D box = block.AddComponent<BoxCollider2D>();
+            box.size = Vector2.one;
+            box.offset = Vector2.zero;
         }
 
         static void PlaceTentacle(Transform parent, Vector3 position)

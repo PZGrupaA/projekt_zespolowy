@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace Zaliczenie
@@ -10,22 +10,32 @@ namespace Zaliczenie
         bool showContinuePrompt;
         bool showRiddleScreen;
         bool showWin;
+        bool showExchange;
+        bool showUpgradeShop;
         bool isPaused;
+        bool portalCheckPending;
         float deathShownAt;
         Font uiFont;
+        int finishRequiredCoins = 10;
 
         readonly int[] answerBagIndices = { -1, -1, -1, -1, -1 };
 
         Texture2D pixel;
+        Texture2D hudButtonBg;
+        Texture2D hudButtonHover;
         GUIStyle titleStyle;
         GUIStyle subtitleStyle;
         GUIStyle hintStyle;
         GUIStyle retryStyle;
         GUIStyle leaveStyle;
+        GUIStyle hudLabelStyle;
+        GUIStyle hudButtonStyle;
         GUIStyle riddleTitleStyle;
         GUIStyle riddleStyle;
         GUIStyle letterStyle;
         bool stylesReady;
+
+        string pendingSceneLoad;
 
         void OnEnable()
         {
@@ -57,10 +67,19 @@ namespace Zaliczenie
 
         public void OpenRiddleAtFinish()
         {
-            if (showWin || showRiddleScreen)
+            OpenRiddleAtFinish(10);
+        }
+
+        public void OpenRiddleAtFinish(int requiredCoins)
+        {
+            if (showWin || showRiddleScreen || showUpgradeShop || showExchange)
+                return;
+            if (GoalFlag.IsIgnoring)
                 return;
 
+            finishRequiredCoins = Mathf.Max(0, requiredCoins);
             isPaused = false;
+            showExchange = false;
             showRiddleScreen = true;
             for (int i = 0; i < answerBagIndices.Length; i++)
                 answerBagIndices[i] = -1;
@@ -70,6 +89,15 @@ namespace Zaliczenie
 
         void Update()
         {
+            if (!string.IsNullOrEmpty(pendingSceneLoad))
+            {
+                string sceneToLoad = pendingSceneLoad;
+                pendingSceneLoad = null;
+                Time.timeScale = 1f;
+                SceneManager.LoadScene(sceneToLoad);
+                return;
+            }
+
             if (playerComponent == null)
                 BindPlayer();
 
@@ -81,6 +109,9 @@ namespace Zaliczenie
                     QuitOrEndGame();
                 return;
             }
+
+            if (showUpgradeShop)
+                return;
 
             if (showWin)
             {
@@ -108,8 +139,45 @@ namespace Zaliczenie
                 return;
             }
 
+            if (showExchange)
+            {
+                if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.Escape))
+                    CloseExchange();
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.E))
+                OpenExchange();
+
             if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P))
                 TogglePause();
+        }
+
+        void OpenExchange()
+        {
+            showExchange = true;
+            isPaused = false;
+            Time.timeScale = 0f;
+        }
+
+        void CloseExchange()
+        {
+            showExchange = false;
+            Time.timeScale = 1f;
+
+            if (portalCheckPending)
+            {
+                portalCheckPending = false;
+                if (CanFinishLevel())
+                    OpenRiddleAtFinish(finishRequiredCoins > 0 ? finishRequiredCoins : LevelLayout.DefaultRequiredCoins);
+            }
+        }
+
+        bool CanFinishLevel()
+        {
+            int letters = LetterBag.Instance != null ? LetterBag.Instance.Count : 0;
+            int needCoins = finishRequiredCoins > 0 ? finishRequiredCoins : LevelLayout.DefaultRequiredCoins;
+            return letters >= LetterBag.TargetCount && GameData.Coins >= needCoins;
         }
 
         void TogglePause()
@@ -122,6 +190,8 @@ namespace Zaliczenie
         {
             isPaused = false;
             showRiddleScreen = false;
+            showExchange = false;
+            showUpgradeShop = false;
             showContinuePrompt = true;
             deathShownAt = Time.unscaledTime;
             Time.timeScale = 0f;
@@ -135,6 +205,12 @@ namespace Zaliczenie
                 return;
             }
 
+            if (showUpgradeShop)
+            {
+                DrawUpgradeShop();
+                return;
+            }
+
             if (showWin)
             {
                 DrawWinScreen();
@@ -144,6 +220,12 @@ namespace Zaliczenie
             if (showRiddleScreen)
             {
                 DrawFinalRiddleScreen();
+                return;
+            }
+
+            if (showExchange)
+            {
+                DrawExchangePanel();
                 return;
             }
 
@@ -169,13 +251,99 @@ namespace Zaliczenie
             }
 
             int collected = LetterBag.Instance != null ? LetterBag.Instance.Count : 0;
-            GUI.Label(new Rect(24f, 16f, 340f, 24f), "Level " + LevelProgress.CurrentLevel + " screen " + screen + " / " + LevelLayout.ScreenCount);
-            GUI.Label(new Rect(24f, 40f, 340f, 24f), "Letters collected: " + collected + " / " + LetterBag.TargetCount);
 
-            float btnWidth = 110f;
-            float btnHeight = 36f;
-            if (GUI.Button(new Rect(Screen.width - btnWidth - 24f, 16f, btnWidth, btnHeight), "PAUSE", leaveStyle))
+            GUI.Label(new Rect(16f, 10f, 520f, 20f),
+                "Level " + LevelProgress.CurrentLevel + "  screen " + screen + " / " + LevelLayout.ScreenCount + "   Score " + GameData.Score,
+                hudLabelStyle);
+            GUI.Label(new Rect(16f, 30f, 520f, 20f),
+                "Letters " + collected + " / " + LetterBag.TargetCount + "   Coins " + GameData.Coins + "   Extra " + GameData.ExtraLetters,
+                hudLabelStyle);
+
+            float btnW = 70f;
+            float btnH = 26f;
+            float gap = 6f;
+            float right = Screen.width - 14f;
+            Rect tradeRect = new Rect(right - btnW, 10f, btnW, btnH);
+            Rect pauseRect = new Rect(tradeRect.x - gap - btnW, 10f, btnW, btnH);
+
+            if (DrawFramedButton(pauseRect, "PAUSE"))
                 TogglePause();
+            if (DrawFramedButton(tradeRect, "TRADE"))
+                OpenExchange();
+        }
+
+        bool DrawFramedButton(Rect rect, string label)
+        {
+            Color prev = GUI.color;
+            GUI.color = new Color(0.85f, 0.85f, 0.9f, 0.55f);
+            GUI.DrawTexture(new Rect(rect.x - 1f, rect.y - 1f, rect.width + 2f, rect.height + 2f), pixel);
+            GUI.color = prev;
+            return GUI.Button(rect, label, hudButtonStyle);
+        }
+
+        void DrawExchangePanel()
+        {
+            EnsureStyles();
+
+            Color previousColor = GUI.color;
+            Color previousBackground = GUI.backgroundColor;
+            GUI.backgroundColor = Color.white;
+
+            GUI.color = new Color(0.03f, 0.01f, 0.06f, 0.88f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), pixel);
+            GUI.color = Color.white;
+
+            float centerX = Screen.width * 0.5f;
+            float topY = Screen.height * 0.16f;
+            titleStyle.fontSize = 34;
+            titleStyle.normal.textColor = new Color(0.95f, 0.82f, 0.38f, 1f);
+            GUI.Label(new Rect(centerX - 300f, topY + 20f, 600f, 40f), "EXCHANGE", titleStyle);
+
+            GUI.Label(new Rect(centerX - 180f, topY + 70f, 360f, 28f),
+                "Coins " + GameData.Coins + "     Extra: " + GameData.ExtraLetters, subtitleStyle);
+
+            float buttonW = 300f;
+            float buttonH = 48f;
+            float buttonX = centerX - buttonW * 0.5f;
+
+            string sellLabel = "Sell letter  (+" + GameData.CoinsPerExtraLetter + " coins)";
+            if (GUI.Button(new Rect(buttonX, topY + 118f, buttonW, buttonH), sellLabel, retryStyle))
+                TrySellExtraLetter();
+
+            string buyLabel = "Buy letter  (-" + GameData.CoinCostForLetter + " coins)";
+            if (GUI.Button(new Rect(buttonX, topY + 178f, buttonW, buttonH), buyLabel, retryStyle))
+                TryBuyLetter();
+
+            if (GUI.Button(new Rect(buttonX, topY + 248f, buttonW, buttonH), "CLOSE", leaveStyle))
+                CloseExchange();
+
+            GUI.Label(new Rect(centerX - 280f, topY + 310f, 560f, 24f), "E / Esc — close", hintStyle);
+
+            titleStyle.normal.textColor = new Color(0.86f, 0.16f, 0.14f, 1f);
+            GUI.color = previousColor;
+            GUI.backgroundColor = previousBackground;
+        }
+
+        void TrySellExtraLetter()
+        {
+            if (GameData.ExtraLetters <= 0)
+                return;
+
+            GameData.AddExtraLetter(-1);
+            GameData.AddCoins(GameData.CoinsPerExtraLetter);
+        }
+
+        void TryBuyLetter()
+        {
+            if (LetterBag.Instance == null)
+                return;
+            if (LetterBag.Instance.PeekNeededLetter() == '\0')
+                return;
+            if (!GameData.SpendCoins(GameData.CoinCostForLetter))
+                return;
+
+            if (!LetterBag.Instance.TryBuyNeededLetter())
+                GameData.AddCoins(GameData.CoinCostForLetter);
         }
 
         void DrawFinalRiddleScreen()
@@ -185,6 +353,7 @@ namespace Zaliczenie
 
             LetterBag bag = LetterBag.Instance;
             int collectedCount = bag != null ? bag.Count : 0;
+            int coins = GameData.Coins;
 
             Color previousColor = GUI.color;
             Color previousBackground = GUI.backgroundColor;
@@ -197,19 +366,34 @@ namespace Zaliczenie
             float centerX = Screen.width * 0.5f;
             float topY = Screen.height * 0.14f;
 
-            if (collectedCount < LetterBag.TargetCount)
+            bool needLetters = collectedCount < LetterBag.TargetCount;
+            bool needCoins = coins < finishRequiredCoins;
+            if (needLetters || needCoins)
             {
-                titleStyle.fontSize = 36;
+                titleStyle.fontSize = 34;
                 titleStyle.normal.textColor = new Color(0.95f, 0.82f, 0.38f, 1f);
-                GUI.Label(new Rect(centerX - 360f, topY + 60f, 720f, 54f), "NOT ENOUGH LETTERS!", titleStyle);
-                GUI.Label(new Rect(centerX - 360f, topY + 120f, 720f, 36f),
-                    "You collected " + collectedCount + " / " + LetterBag.TargetCount + " letters. Go back and defeat monsters or jump for more!",
-                    riddleStyle);
+                GUI.Label(new Rect(centerX - 360f, topY + 40f, 720f, 48f), "PORTAL IS LOCKED", titleStyle);
+
+                string message = "";
+                if (needLetters)
+                    message += "Letters " + collectedCount + " / " + LetterBag.TargetCount + ". ";
+                if (needCoins)
+                    message += "Coins " + coins + " / " + finishRequiredCoins + ".";
+                GUI.Label(new Rect(centerX - 360f, topY + 100f, 720f, 40f), message, riddleStyle);
+                GUI.Label(new Rect(centerX - 360f, topY + 140f, 720f, 28f), "Trade extra letters for coins (E) or explore more.", hintStyle);
 
                 if (GUI.Button(new Rect(centerX - 110f, topY + 190f, 220f, 48f), "GO BACK", retryStyle))
                 {
                     showRiddleScreen = false;
                     Time.timeScale = 1f;
+                    GoalFlag.PushPlayerAwayFromPortal(56f);
+                }
+
+                if (GUI.Button(new Rect(centerX - 110f, topY + 250f, 220f, 48f), "OPEN TRADE", leaveStyle))
+                {
+                    showRiddleScreen = false;
+                    portalCheckPending = true;
+                    OpenExchange();
                 }
 
                 titleStyle.normal.textColor = new Color(0.86f, 0.16f, 0.14f, 1f);
@@ -303,8 +487,77 @@ namespace Zaliczenie
             {
                 LetterBag.Instance.MarkSolved();
                 showRiddleScreen = false;
-                showWin = true;
+
+                if (LevelProgress.CurrentLevel == 1 && GameData.Coins > finishRequiredCoins)
+                {
+                    showUpgradeShop = true;
+                    Time.timeScale = 0f;
+                }
+                else
+                {
+                    showWin = true;
+                }
             }
+        }
+
+        void DrawUpgradeShop()
+        {
+            EnsureStyles();
+
+            Color previousColor = GUI.color;
+            Color previousBackground = GUI.backgroundColor;
+            GUI.backgroundColor = Color.white;
+
+            GUI.color = new Color(0.02f, 0.03f, 0.05f, 0.9f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), pixel);
+            GUI.color = Color.white;
+
+            float centerX = Screen.width * 0.5f;
+            float topY = Screen.height * 0.12f;
+            titleStyle.fontSize = 32;
+            titleStyle.normal.textColor = new Color(0.95f, 0.82f, 0.38f, 1f);
+            GUI.Label(new Rect(centerX - 340f, topY + 40f, 680f, 40f), "UPGRADE SHOP", titleStyle);
+            GUI.Label(new Rect(centerX - 180f, topY + 90f, 360f, 28f),
+                "Coins " + GameData.Coins + "  (cost " + GameData.UpgradeShopCost + ")", subtitleStyle);
+
+            float buttonW = 360f;
+            float buttonH = 52f;
+            float buttonX = centerX - buttonW * 0.5f;
+            bool canBuy = GameData.Coins >= GameData.UpgradeShopCost;
+
+            GUI.enabled = canBuy;
+            if (GUI.Button(new Rect(buttonX, topY + 140f, buttonW, buttonH), "Max HP 1000 → 1500 + heal", retryStyle))
+            {
+                if (GameData.SpendCoins(GameData.UpgradeShopCost))
+                {
+                    GameData.ApplyUpgradeHealth();
+                    FinishUpgradeAndContinue();
+                }
+            }
+
+            if (GUI.Button(new Rect(buttonX, topY + 204f, buttonW, buttonH), "Attack x1.5", retryStyle))
+            {
+                if (GameData.SpendCoins(GameData.UpgradeShopCost))
+                {
+                    GameData.ApplyUpgradeAttack();
+                    FinishUpgradeAndContinue();
+                }
+            }
+            GUI.enabled = true;
+
+            if (GUI.Button(new Rect(buttonX, topY + 280f, buttonW, buttonH), "Skip / Continue", leaveStyle))
+                FinishUpgradeAndContinue();
+
+            titleStyle.normal.textColor = new Color(0.86f, 0.16f, 0.14f, 1f);
+            GUI.color = previousColor;
+            GUI.backgroundColor = previousBackground;
+        }
+
+        void FinishUpgradeAndContinue()
+        {
+            showUpgradeShop = false;
+            showWin = true;
+            Time.timeScale = 0f;
         }
 
         void DrawPauseScreen()
@@ -390,11 +643,14 @@ namespace Zaliczenie
             titleStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height * 0.085f), 32, 64);
             subtitleStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height * 0.03f), 14, 20);
 
+            bool hasCheckpoint = CheckpointManager.Instance != null && CheckpointManager.Instance.HasCheckpoint;
+            string subtitle = hasCheckpoint ? "Return to the last lit torch." : "No torch lit — the level will reset.";
+
             float lineWidth = Mathf.Min(460f, Screen.width * 0.5f);
             float titleWidth = Mathf.Min(720f, Screen.width - 48f);
             DrawRule(centerX - lineWidth * 0.5f, centerY - 86f, lineWidth, new Color(0.72f, 0.18f, 0.16f, fade));
             GUI.Label(new Rect(centerX - titleWidth * 0.5f, centerY - 78f, titleWidth, 72f), "YOU DIED", titleStyle);
-            GUI.Label(new Rect(centerX - titleWidth * 0.5f, centerY - 4f, titleWidth, 32f), "The fire went out.", subtitleStyle);
+            GUI.Label(new Rect(centerX - titleWidth * 0.5f, centerY - 4f, titleWidth, 32f), subtitle, subtitleStyle);
             DrawRule(centerX - lineWidth * 0.5f, centerY + 40f, lineWidth, new Color(0.83f, 0.66f, 0.32f, fade));
 
             float buttonWidth = 168f;
@@ -449,7 +705,7 @@ namespace Zaliczenie
             float titleWidth = Mathf.Min(760f, Screen.width - 40f);
             DrawRule(centerX - lineWidth * 0.5f, centerY - 78f, lineWidth, new Color(0.83f, 0.66f, 0.32f, 1f));
             GUI.Label(new Rect(centerX - titleWidth * 0.5f, centerY - 70f, titleWidth, 64f), "LEVEL " + LevelProgress.CurrentLevel + " COMPLETED", titleStyle);
-            GUI.Label(new Rect(centerX - titleWidth * 0.5f, centerY + 2f, titleWidth, 36f), "Answer " + LetterBag.Answer, subtitleStyle);
+            GUI.Label(new Rect(centerX - titleWidth * 0.5f, centerY + 2f, titleWidth, 36f), "Answer " + LetterBag.Answer + "   Coins " + GameData.Coins, subtitleStyle);
             DrawRule(centerX - lineWidth * 0.5f, centerY + 48f, lineWidth, new Color(0.83f, 0.66f, 0.32f, 1f));
 
             float buttonWidth = 190f;
@@ -488,26 +744,57 @@ namespace Zaliczenie
             if (stylesReady)
                 return;
 
+            uiFont = GameFont.Get();
+
             titleStyle = new GUIStyle(GUI.skin.label);
+            titleStyle.font = uiFont;
             titleStyle.fontSize = 48;
             titleStyle.fontStyle = FontStyle.Bold;
             titleStyle.alignment = TextAnchor.MiddleCenter;
             titleStyle.normal.textColor = new Color(0.86f, 0.16f, 0.14f, 1f);
 
             subtitleStyle = new GUIStyle(GUI.skin.label);
+            subtitleStyle.font = uiFont;
             subtitleStyle.fontSize = 18;
             subtitleStyle.alignment = TextAnchor.MiddleCenter;
             subtitleStyle.normal.textColor = new Color(0.86f, 0.78f, 0.66f, 1f);
 
             hintStyle = new GUIStyle(GUI.skin.label);
+            hintStyle.font = uiFont;
             hintStyle.fontSize = 13;
             hintStyle.alignment = TextAnchor.MiddleCenter;
             hintStyle.normal.textColor = new Color(0.62f, 0.58f, 0.54f, 1f);
 
-            retryStyle = MakeButtonStyle(new Color(0.62f, 0.14f, 0.13f, 1f), new Color(0.82f, 0.22f, 0.16f, 1f));
-            leaveStyle = MakeButtonStyle(new Color(0.16f, 0.15f, 0.18f, 1f), new Color(0.30f, 0.28f, 0.32f, 1f));
+            hudLabelStyle = new GUIStyle(GUI.skin.label);
+            hudLabelStyle.font = uiFont;
+            hudLabelStyle.fontSize = 15;
+            hudLabelStyle.fontStyle = FontStyle.Bold;
+            hudLabelStyle.alignment = TextAnchor.UpperLeft;
+            hudLabelStyle.normal.textColor = new Color(0.96f, 0.92f, 0.82f, 1f);
+            hudLabelStyle.richText = false;
 
-            uiFont = GameFont.Get();
+            hudButtonBg = Solid(new Color(20f / 255f, 15f / 255f, 35f / 255f, 0.65f));
+            hudButtonHover = Solid(new Color(40f / 255f, 28f / 255f, 60f / 255f, 0.8f));
+            hudButtonStyle = new GUIStyle(GUI.skin.button);
+            hudButtonStyle.font = uiFont;
+            hudButtonStyle.fontSize = 12;
+            hudButtonStyle.fontStyle = FontStyle.Bold;
+            hudButtonStyle.alignment = TextAnchor.MiddleCenter;
+            hudButtonStyle.normal.background = hudButtonBg;
+            hudButtonStyle.hover.background = hudButtonHover;
+            hudButtonStyle.active.background = hudButtonHover;
+            hudButtonStyle.normal.textColor = new Color(0.96f, 0.90f, 0.72f, 1f);
+            hudButtonStyle.hover.textColor = Color.white;
+            hudButtonStyle.active.textColor = Color.white;
+
+            retryStyle = MakeButtonStyle(new Color(20f / 255f, 15f / 255f, 35f / 255f, 0.85f), new Color(0.35f, 0.22f, 0.45f, 0.95f));
+            leaveStyle = MakeButtonStyle(new Color(0.12f, 0.10f, 0.16f, 0.85f), new Color(0.25f, 0.22f, 0.30f, 0.95f));
+            if (uiFont != null)
+            {
+                retryStyle.font = uiFont;
+                leaveStyle.font = uiFont;
+            }
+
             riddleTitleStyle = new GUIStyle(GUI.skin.label);
             riddleTitleStyle.font = uiFont;
             riddleTitleStyle.fontSize = 16;
@@ -533,15 +820,6 @@ namespace Zaliczenie
             letterStyle.normal.textColor = new Color(1f, 0.9f, 0.45f, 1f);
             letterStyle.hover.textColor = Color.white;
             letterStyle.active.textColor = Color.white;
-
-            if (uiFont != null)
-            {
-                titleStyle.font = uiFont;
-                subtitleStyle.font = uiFont;
-                hintStyle.font = uiFont;
-                retryStyle.font = uiFont;
-                leaveStyle.font = uiFont;
-            }
 
             stylesReady = true;
         }
@@ -596,6 +874,7 @@ namespace Zaliczenie
             showContinuePrompt = false;
             isPaused = false;
             showRiddleScreen = false;
+            showExchange = false;
             Time.timeScale = 1f;
 
             if (playerComponent == null)
@@ -609,50 +888,68 @@ namespace Zaliczenie
                 playerComponent.OnDied();
             else if (playerHealth != null)
                 playerHealth.RestoreFull();
+
+            BindPlayer();
         }
 
         void StartNextLevel()
         {
-            string sceneName = SceneManager.GetActiveScene().name;
             isPaused = false;
             showRiddleScreen = false;
             showWin = false;
+            showUpgradeShop = false;
             for (int i = 0; i < answerBagIndices.Length; i++)
                 answerBagIndices[i] = -1;
             Time.timeScale = 1f;
 
-            if (sceneName == "Level1")
+            int nextLevel = Mathf.Min(3, LevelProgress.CurrentLevel + 1);
+            GameData.ExtraLetters = 0;
+            LevelProgress.CurrentLevel = nextLevel;
+            LevelLayout.Completed = false;
+            GameData.PersistProgress(nextLevel);
+
+            string sceneName = SceneManager.GetActiveScene().name;
+
+            if (sceneName == "Level1" || nextLevel == 2)
             {
-                LevelProgress.CurrentLevel = 2;
-                LevelLayout.Completed = false;
-                SceneManager.LoadScene("Arena");
+                QueueSceneLoad("Arena");
                 return;
             }
 
-            LevelProgress.AdvanceToNextLevel();
             if (ArenaBootstrap.Instance != null)
+            {
+                if (LetterBag.Instance != null)
+                    LetterBag.Instance.ResetBag();
                 ArenaBootstrap.Instance.RestartArena();
+                return;
+            }
+
+            QueueSceneLoad("Arena");
         }
 
         void RestartLevel()
         {
-            string sceneName = SceneManager.GetActiveScene().name;
             LevelLayout.Completed = false;
             isPaused = false;
             showRiddleScreen = false;
             showWin = false;
+            showUpgradeShop = false;
             for (int i = 0; i < answerBagIndices.Length; i++)
                 answerBagIndices[i] = -1;
             Time.timeScale = 1f;
 
-            if (sceneName == "Level1")
+            GameData.ResetLevelCollectibles();
+            if (LetterBag.Instance != null)
+                LetterBag.Instance.ResetBag();
+
+            string sceneName = SceneManager.GetActiveScene().name;
+            if (ArenaBootstrap.Instance != null)
             {
-                SceneManager.LoadScene("Level1");
+                ArenaBootstrap.Instance.RestartArena();
                 return;
             }
 
-            if (ArenaBootstrap.Instance != null)
-                ArenaBootstrap.Instance.RestartArena();
+            QueueSceneLoad("Arena");
         }
 
         void QuitOrEndGame()
@@ -660,13 +957,16 @@ namespace Zaliczenie
             showContinuePrompt = false;
             isPaused = false;
             showRiddleScreen = false;
+            showExchange = false;
+            showUpgradeShop = false;
             Time.timeScale = 1f;
+            GameData.PersistProgress(LevelProgress.CurrentLevel);
+            QueueSceneLoad("MainMenu");
+        }
 
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#else
-            Application.Quit();
-#endif
+        void QueueSceneLoad(string sceneName)
+        {
+            pendingSceneLoad = sceneName;
         }
     }
 }

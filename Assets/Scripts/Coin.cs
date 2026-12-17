@@ -5,21 +5,39 @@ namespace Zaliczenie
     public class Coin : MonoBehaviour
     {
         public bool tossOnSpawn = true;
+        public string pickupId;
+        public bool registerWithCheckpoint = true;
 
         Sprite[] frames;
         SpriteRenderer sprite;
         float time;
+        Vector3 origin;
+        bool collected;
 
         void Awake()
         {
             sprite = gameObject.AddComponent<SpriteRenderer>();
             sprite.sortingOrder = 2;
+
             frames = SpriteBank.SliceHorizontal("Monetka_002", 32, 32);
+            if (frames.Length == 0)
+            {
+                Sprite single = SpriteBank.LoadSingle("monetka");
+                frames = single != null ? new[] { single } : new Sprite[0];
+            }
+
             if (frames.Length > 0)
                 sprite.sprite = frames[0];
 
+            origin = transform.position;
+            if (string.IsNullOrEmpty(pickupId))
+                pickupId = "coin_" + Mathf.RoundToInt(origin.x) + "_" + Mathf.RoundToInt(origin.y);
+
+            if (registerWithCheckpoint && !tossOnSpawn && CheckpointManager.Instance != null)
+                CheckpointManager.Instance.RegisterPickup(pickupId, origin, false, '\0', gameObject);
+
             CircleCollider2D circle = gameObject.AddComponent<CircleCollider2D>();
-            circle.radius = 8f;
+            circle.radius = 10f;
             circle.isTrigger = !tossOnSpawn;
 
             Rigidbody2D body = gameObject.AddComponent<Rigidbody2D>();
@@ -59,11 +77,16 @@ namespace Zaliczenie
 
         void TryCollect(Collider2D other)
         {
-            if (!other.CompareTag("Player"))
+            if (collected || other == null || !other.CompareTag("Player"))
                 return;
 
-            if (Money.Instance != null)
-                Money.Instance.AddCoin();
+            collected = true;
+            GameData.AddCoins(1);
+            GameData.AddScore(5);
+
+            if (CheckpointManager.Instance != null)
+                CheckpointManager.Instance.NotifyCollected(pickupId);
+
             Destroy(gameObject);
         }
     }

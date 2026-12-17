@@ -35,7 +35,8 @@ namespace Zaliczenie
             sprite = GetComponent<SpriteRenderer>();
             if (sprite == null)
                 sprite = gameObject.AddComponent<SpriteRenderer>();
-            sprite.sortingOrder = 2;
+            sprite.sortingOrder = 4;
+            sprite.color = Color.white;
 
             walkFrames = LoadStrip(throwing ? "Skeleton_throwing_walk" : "Skeleton_walk");
             attackFrames = LoadStrip(throwing ? "Skeleton_throwing_attack" : "Skeleton_attack");
@@ -50,7 +51,14 @@ namespace Zaliczenie
                 sprite.sprite = walkFrames[0];
 
             float spriteScale = 1f;
-            if (sprite.sprite != null && sprite.sprite.pixelsPerUnit > 1f)
+            if (sprite.sprite == null)
+            {
+                sprite.sprite = SpriteBank.Solid(Color.white);
+                sprite.color = new Color(0.85f, 0.85f, 0.9f, 1f);
+                transform.localScale = new Vector3(16f, 24f, 1f);
+                spriteScale = 1f;
+            }
+            else if (sprite.sprite.pixelsPerUnit > 1f)
             {
                 spriteScale = sprite.sprite.pixelsPerUnit;
                 transform.localScale = Vector3.one * spriteScale;
@@ -63,10 +71,9 @@ namespace Zaliczenie
             capsule.isTrigger = false;
             if (sprite.sprite != null)
             {
-                capsule.size = new Vector2(
-                    Mathf.Max(sprite.sprite.bounds.size.x * 0.55f, 12f / spriteScale),
-                    Mathf.Max(sprite.sprite.bounds.size.y * 0.85f, 18f / spriteScale));
-                capsule.offset = sprite.sprite.bounds.center;
+                Bounds b = sprite.sprite.bounds;
+                capsule.size = new Vector2(b.size.x * 0.55f, b.size.y * 0.85f);
+                capsule.offset = b.center;
             }
             else
             {
@@ -79,12 +86,13 @@ namespace Zaliczenie
             hit.isTrigger = true;
             if (sprite.sprite != null)
             {
-                hit.radius = Mathf.Max(0.35f, sprite.sprite.bounds.extents.x * 1.15f);
-                hit.offset = sprite.sprite.bounds.center;
+                Bounds b = sprite.sprite.bounds;
+                hit.radius = Mathf.Max(b.extents.x, b.extents.y) * 0.7f;
+                hit.offset = b.center;
             }
             else
             {
-                hit.radius = 14f / spriteScale;
+                hit.radius = 10f / spriteScale;
                 hit.offset = new Vector2(0f, 10f / spriteScale);
             }
 
@@ -226,12 +234,23 @@ namespace Zaliczenie
 
         bool IsGrounded()
         {
-            float drop = 36f;
-            if (sprite != null && sprite.sprite != null)
-                drop = sprite.sprite.bounds.extents.y * Mathf.Abs(transform.lossyScale.y) + 14f;
+            Vector2 origin = (Vector2)transform.position + Vector2.up * 2f;
+            RaycastHit2D hit = Physics2D.Raycast(origin, Vector2.down, 6f, Player.MapMask());
+            if (hit.collider == null)
+                return false;
 
-            Vector2 origin = (Vector2)transform.position + Vector2.up * 4f;
-            return Physics2D.Raycast(origin, Vector2.down, drop, Player.MapMask()).collider != null;
+            float gap = transform.position.y - hit.point.y;
+            if (gap > 4f)
+                return false;
+
+            if (gap > 0.05f && body != null && body.linearVelocity.y <= 0.5f)
+            {
+                Vector3 pos = transform.position;
+                pos.y = hit.point.y;
+                transform.position = pos;
+            }
+
+            return true;
         }
 
         void OnTriggerStay2D(Collider2D other)
@@ -276,10 +295,24 @@ namespace Zaliczenie
 
         IEnumerator DropCoin()
         {
-            yield return new WaitForSeconds(2f);
-            GameObject coin = new GameObject("moneta");
-            coin.transform.position = transform.position;
-            coin.AddComponent<Coin>();
+            yield return new WaitForSeconds(0.35f);
+            if (Random.value <= 0.7f)
+            {
+                GameObject coin = new GameObject("moneta");
+                coin.transform.position = transform.position + Vector3.up * 8f;
+                Coin coinDrop = coin.AddComponent<Coin>();
+                coinDrop.tossOnSpawn = true;
+                coinDrop.registerWithCheckpoint = false;
+            }
+            else if (LetterBag.Instance != null)
+            {
+                GameObject drop = new GameObject("letter_drop");
+                drop.transform.position = transform.position + Vector3.up * 10f;
+                LetterPickup pickup = drop.AddComponent<LetterPickup>();
+                pickup.letter = LetterBag.Instance.NextSpawnLetter();
+                pickup.tossOnSpawn = true;
+                pickup.registerWithCheckpoint = false;
+            }
             Destroy(gameObject);
         }
 

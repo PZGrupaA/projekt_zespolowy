@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Zaliczenie
 {
@@ -42,12 +42,22 @@ namespace Zaliczenie
 
         void OnTriggerEnter2D(Collider2D other)
         {
+            if (other == null)
+                return;
+
             if (!string.IsNullOrEmpty(shooter) && other.CompareTag(shooter))
                 return;
 
             Health health = other.GetComponent<Health>();
-            if (health != null)
-                health.DamageTaken(damage);
+            if (health == null)
+                health = other.GetComponentInParent<Health>();
+            if (health == null)
+                return;
+
+            health.DamageTaken(damage);
+
+            if (other.CompareTag("Enemy"))
+                Destroy(gameObject);
         }
     }
 }

@@ -31,9 +31,9 @@ namespace Zaliczenie
                 gameObject.layer = enemyLayer;
 
             sprite = gameObject.AddComponent<SpriteRenderer>();
-            sprite.sortingOrder = 2;
+            sprite.sortingOrder = 4;
+            sprite.color = Color.white;
 
-            // Ładujemy klatki spoczynku (6 klatek) i ataku (12 klatek) z plików Aseprite
             idleFrames = Resources.LoadAll<Sprite>("Sprites/Trent_purple_idle");
             attackFrames = Resources.LoadAll<Sprite>("Sprites/Trent_purple_attack");
 
@@ -49,29 +49,44 @@ namespace Zaliczenie
                     : SpriteBank.LoadSingle("Trent_purple");
             }
 
-            if (sprite.sprite != null && sprite.sprite.pixelsPerUnit > 1f)
+            if (sprite.sprite == null)
+            {
+                sprite.sprite = SpriteBank.Solid(Color.white);
+                sprite.color = new Color(0.55f, 0.25f, 0.7f, 1f);
+                transform.localScale = new Vector3(28f, 36f, 1f);
+                spriteScale = 1f;
+            }
+            else if (sprite.sprite.pixelsPerUnit > 1f)
             {
                 spriteScale = sprite.sprite.pixelsPerUnit;
                 transform.localScale = Vector3.one * spriteScale;
             }
 
-            // Konfiguracja kolizji w lokalnej skali obiektu
             BoxCollider2D box = gameObject.AddComponent<BoxCollider2D>();
-            box.size = new Vector2(22f / spriteScale, 28f / spriteScale);
-            box.offset = new Vector2(0f, 14f / spriteScale);
+            if (sprite.sprite != null)
+            {
+                Bounds b = sprite.sprite.bounds;
+                box.size = new Vector2(b.size.x * 0.7f, b.size.y * 0.85f);
+                box.offset = b.center;
+            }
+            else
+            {
+                box.size = new Vector2(22f / spriteScale, 28f / spriteScale);
+                box.offset = new Vector2(0f, 14f / spriteScale);
+            }
 
-            // Dodatkowy trigger do wykrywania gracza w zasięgu ciosu
             CircleCollider2D hitZone = gameObject.AddComponent<CircleCollider2D>();
             hitZone.isTrigger = true;
-            hitZone.radius = 22f / spriteScale;
-            hitZone.offset = new Vector2(0f, 15f / spriteScale);
+            hitZone.radius = sprite.sprite != null
+                ? Mathf.Max(sprite.sprite.bounds.extents.x, sprite.sprite.bounds.extents.y) * 0.9f
+                : 14f / spriteScale;
+            hitZone.offset = sprite.sprite != null ? sprite.sprite.bounds.center : new Vector2(0f, 15f / spriteScale);
 
             body = gameObject.AddComponent<Rigidbody2D>();
             body.gravityScale = 0f;
             body.freezeRotation = true;
             body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
 
-            // Pasek życia nad Entem
             Health health = gameObject.AddComponent<Health>();
             HealthBar bar = new GameObject("HP").AddComponent<HealthBar>();
             bar.transform.SetParent(transform, false);
@@ -118,7 +133,6 @@ namespace Zaliczenie
                 return;
             }
 
-            // Sprawdzamy, czy gracz jest blisko, aby odwrócić się w jego stronę i zaatakować
             GameObject player = GameObject.FindGameObjectWithTag("Player");
             if (player != null)
             {
@@ -160,11 +174,23 @@ namespace Zaliczenie
 
         bool IsGrounded()
         {
-            float drop = 28f;
-            if (sprite != null && sprite.sprite != null)
-                drop = sprite.sprite.bounds.extents.y * Mathf.Abs(transform.lossyScale.y) + 12f;
-            Vector2 origin = (Vector2)transform.position + Vector2.up * 4f;
-            return Physics2D.Raycast(origin, Vector2.down, drop, Player.MapMask()).collider != null;
+            Vector2 origin = (Vector2)transform.position + Vector2.up * 2f;
+            RaycastHit2D hit = Physics2D.Raycast(origin, Vector2.down, 6f, Player.MapMask());
+            if (hit.collider == null)
+                return false;
+
+            float gap = transform.position.y - hit.point.y;
+            if (gap > 4f)
+                return false;
+
+            if (gap > 0.05f && body != null && body.linearVelocity.y <= 0.5f)
+            {
+                Vector3 pos = transform.position;
+                pos.y = hit.point.y;
+                transform.position = pos;
+            }
+
+            return true;
         }
 
         void OnTriggerStay2D(Collider2D other)
@@ -192,10 +218,9 @@ namespace Zaliczenie
             StartCoroutine(DropReward());
         }
 
-                IEnumerator DropReward()
+        IEnumerator DropReward()
         {
             yield return new WaitForSeconds(0.5f);
-            // Silny Ent gwarantowanie upuszcza literę po pokonaniu
             if (LetterBag.Instance != null)
             {
                 GameObject drop = new GameObject("letter_drop");
@@ -203,6 +228,16 @@ namespace Zaliczenie
                 LetterPickup pickup = drop.AddComponent<LetterPickup>();
                 pickup.letter = LetterBag.Instance.NextSpawnLetter();
                 pickup.tossOnSpawn = true;
+                pickup.registerWithCheckpoint = false;
+            }
+
+            if (Random.value <= 0.55f)
+            {
+                GameObject coin = new GameObject("moneta");
+                coin.transform.position = transform.position + Vector3.up * 10f;
+                Coin coinDrop = coin.AddComponent<Coin>();
+                coinDrop.tossOnSpawn = true;
+                coinDrop.registerWithCheckpoint = false;
             }
             Destroy(gameObject);
         }

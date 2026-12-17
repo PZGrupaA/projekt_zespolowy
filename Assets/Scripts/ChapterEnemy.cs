@@ -268,15 +268,23 @@ namespace Zaliczenie
 
         bool IsGrounded()
         {
-            float drop = 48f;
-            if (sprite != null && sprite.sprite != null)
+            Vector2 origin = (Vector2)transform.position + Vector2.up * 2f;
+            RaycastHit2D hit = Physics2D.Raycast(origin, Vector2.down, 6f, Player.MapMask());
+            if (hit.collider == null)
+                return false;
+
+            float gap = transform.position.y - hit.point.y;
+            if (gap > 4f)
+                return false;
+
+            if (gap > 0.05f && body != null && body.linearVelocity.y <= 0.5f)
             {
-                float scaleY = Mathf.Abs(transform.lossyScale.y);
-                drop = sprite.sprite.bounds.extents.y * scaleY + 12f;
+                Vector3 pos = transform.position;
+                pos.y = hit.point.y;
+                transform.position = pos;
             }
 
-            Vector2 origin = (Vector2)transform.position + Vector2.up * 2f;
-            return Physics2D.Raycast(origin, Vector2.down, drop, Player.MapMask()).collider != null;
+            return true;
         }
 
         bool HasFloorAhead()
@@ -350,7 +358,30 @@ namespace Zaliczenie
                 body.simulated = false;
             }
 
+            DropReward();
             Destroy(gameObject, 0.35f);
+        }
+
+        void DropReward()
+        {
+            float roll = Random.value;
+            if (roll <= 0.4f && LetterBag.Instance != null)
+            {
+                GameObject drop = new GameObject("letter_drop");
+                drop.transform.position = transform.position + Vector3.up * 10f;
+                LetterPickup pickup = drop.AddComponent<LetterPickup>();
+                pickup.letter = LetterBag.Instance.NextSpawnLetter();
+                pickup.tossOnSpawn = true;
+                pickup.registerWithCheckpoint = false;
+            }
+            else if (roll <= 0.85f)
+            {
+                GameObject coin = new GameObject("moneta");
+                coin.transform.position = transform.position + Vector3.up * 8f;
+                Coin coinDrop = coin.AddComponent<Coin>();
+                coinDrop.tossOnSpawn = true;
+                coinDrop.registerWithCheckpoint = false;
+            }
         }
     }
 }

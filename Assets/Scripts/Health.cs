@@ -60,6 +60,22 @@ namespace Zaliczenie
             Current = MaxHealth;
             HealthChanged?.Invoke(Current);
         }
+
+        public void SetMaxHealth(int maxHealth, bool fill)
+        {
+            MaxHealth = Mathf.Max(1, maxHealth);
+            if (fill)
+            {
+                dead = false;
+                Current = MaxHealth;
+            }
+            else
+            {
+                Current = Mathf.Min(Current, MaxHealth);
+            }
+
+            HealthChanged?.Invoke(Current);
+        }
     }
 
     public static class PlayerHurt

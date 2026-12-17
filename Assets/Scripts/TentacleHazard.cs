@@ -35,6 +35,7 @@ namespace Zaliczenie
                 box = gameObject.AddComponent<BoxCollider2D>();
             box.isTrigger = true;
 
+            float floorY = transform.position.y;
             if (sprite.sprite != null)
             {
                 float ppu = sprite.sprite.pixelsPerUnit > 1f ? sprite.sprite.pixelsPerUnit : 1f;
@@ -43,6 +44,7 @@ namespace Zaliczenie
 
                 box.size = new Vector2(sprite.sprite.bounds.size.x * 0.65f, sprite.sprite.bounds.size.y * 0.85f);
                 box.offset = new Vector2(sprite.sprite.bounds.center.x, sprite.sprite.bounds.center.y);
+                SpriteBank.AlignSpriteBottom(transform, sprite.sprite, floorY);
             }
             else
             {
